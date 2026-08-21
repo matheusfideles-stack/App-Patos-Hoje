@@ -1,0 +1,313 @@
+// Patos Hoje — Schema do banco de dados
+// Dev: SQLite. Produção: troque provider para "postgresql" e ajuste DATABASE_URL.
+// Campos "role", "status", "level" etc. usam String porque SQLite não suporta enums no Prisma.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String           @id @default(cuid())
+  name           String
+  email          String           @unique
+  passwordHash   String
+  avatarUrl      String?
+  role           String           @default("READER") // READER | EDITOR | ADMIN
+  active         Boolean          @default(true)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  preferences    UserPreference?
+  savedNews      SavedNews[]
+  readingHistory ReadingHistory[]
+  comments       Comment[]
+  deviceTokens   DeviceToken[]
+  refreshTokens  RefreshToken[]
+  commentLikes   CommentLike[]
+  commentReports CommentReport[]
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revoked   Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model UserPreference {
+  id                  String  @id @default(cuid())
+  userId              String  @unique
+  user                User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  favoriteCategories  String  @default("[]") // JSON array de slugs
+  notificationLevel   String  @default("ALL") // ALL | IMPORTANT_ONLY | NONE
+  notifyCategories    String  @default("[]") // JSON array de slugs
+  personalizationOn   Boolean @default(true)
+  theme               String  @default("system") // light | dark | system
+  fontScale           Float   @default(1)
+}
+
+model Category {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  slug        String  @unique
+  description String?
+  color       String? // cor de destaque da categoria
+  order       Int     @default(0)
+  active      Boolean @default(true)
+  news        News[]
+}
+
+model Author {
+  id        String  @id @default(cuid())
+  name      String
+  avatarUrl String?
+  bio       String?
+  news      News[]
+}
+
+model Tag {
+  id   String    @id @default(cuid())
+  name String    @unique
+  slug String    @unique
+  news NewsTag[]
+}
+
+model NewsTag {
+  newsId String
+  tagId  String
+  news   News   @relation(fields: [newsId], references: [id], onDelete: Cascade)
+  tag    Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([newsId, tagId])
+}
+
+model News {
+  id             String           @id @default(cuid())
+  title          String
+  subtitle       String?
+  slug           String           @unique
+  summary        String?
+  content        String // HTML/Markdown do corpo da matéria
+  imageUrl       String?
+  imageCaption   String?
+  videoUrl       String?
+  status         String           @default("DRAFT") // DRAFT | SCHEDULED | PUBLISHED | ARCHIVED
+  featured       Boolean          @default(false)
+  breaking       Boolean          @default(false)
+  newsOfTheDay   Boolean          @default(false)
+  location       String?
+  views          Int              @default(0)
+  shareCount     Int              @default(0)
+  publishedAt    DateTime?
+  scheduledFor   DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  categoryId     String
+  category       Category         @relation(fields: [categoryId], references: [id])
+  authorId       String?
+  author         Author?          @relation(fields: [authorId], references: [id])
+  columnistId    String?
+  columnist      Columnist?       @relation(fields: [columnistId], references: [id])
+  tags           NewsTag[]
+  comments       Comment[]
+  savedBy        SavedNews[]
+  readingHistory ReadingHistory[]
+  galleryImages  NewsImage[]
+  viewEvents     NewsViewEvent[]
+
+  @@index([status, publishedAt])
+  @@index([categoryId])
+}
+
+model NewsImage {
+  id      String  @id @default(cuid())
+  newsId  String
+  news    News    @relation(fields: [newsId], references: [id], onDelete: Cascade)
+  url     String
+  caption String?
+  order   Int     @default(0)
+}
+
+model NewsViewEvent {
+  id        String   @id @default(cuid())
+  newsId    String
+  news      News     @relation(fields: [newsId], references: [id], onDelete: Cascade)
+  userId    String?
+  createdAt DateTime @default(now())
+
+  @@index([newsId, createdAt])
+}
+
+model Comment {
+  id        String          @id @default(cuid())
+  content   String
+  status    String          @default("PENDING") // PENDING | APPROVED | REJECTED
+  createdAt DateTime        @default(now())
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  newsId    String
+  news      News            @relation(fields: [newsId], references: [id], onDelete: Cascade)
+  parentId  String?
+  parent    Comment?        @relation("Replies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies   Comment[]       @relation("Replies")
+  likes     CommentLike[]
+  reports   CommentReport[]
+
+  @@index([newsId, status])
+}
+
+model CommentLike {
+  userId    String
+  commentId String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  comment   Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@id([userId, commentId])
+}
+
+model CommentReport {
+  id        String   @id @default(cuid())
+  reason    String
+  createdAt DateTime @default(now())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  commentId String
+  comment   Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+}
+
+model Video {
+  id           String    @id @default(cuid())
+  title        String
+  description  String?
+  kind         String    @default("VIDEO") // VIDEO | SHORT | PODCAST
+  program      String? // PH Play | Na Rede | Ceviu | Contraponto | ...
+  url          String // YouTube/stream URL
+  thumbnailUrl String?
+  durationSec  Int?
+  views        Int       @default(0)
+  publishedAt  DateTime?
+  createdAt    DateTime  @default(now())
+}
+
+model Job {
+  id          String    @id @default(cuid())
+  company     String
+  position    String
+  location    String
+  contractType String? // CLT | PJ | Estágio | Temporário
+  requirements String?
+  description String?
+  howToApply  String?
+  active      Boolean   @default(true)
+  publishedAt DateTime  @default(now())
+  expiresAt   DateTime?
+}
+
+model Obituary {
+  id           String    @id @default(cuid())
+  name         String
+  age          Int?
+  deathDate    DateTime
+  ceremonyInfo String?
+  location     String?
+  time         String?
+  createdAt    DateTime  @default(now())
+}
+
+model Columnist {
+  id        String  @id @default(cuid())
+  name      String
+  photoUrl  String?
+  bio       String?
+  active    Boolean @default(true)
+  news      News[]
+}
+
+model LegalPublication {
+  id          String   @id @default(cuid())
+  title       String
+  content     String
+  documentUrl String?
+  publishedAt DateTime @default(now())
+}
+
+model Notification {
+  id         String    @id @default(cuid())
+  title      String
+  body       String
+  level      String    @default("NORMAL") // NORMAL | IMPORTANT | BREAKING | PERSONALIZED
+  target     String    @default("ALL") // ALL | CATEGORY | INTERESTED | REGION
+  targetValue String? // slug da categoria ou região
+  newsId     String?
+  sentAt     DateTime?
+  scheduledFor DateTime?
+  openCount  Int       @default(0)
+  sentCount  Int       @default(0)
+  createdAt  DateTime  @default(now())
+}
+
+model DeviceToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  platform  String? // android | ios
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SavedNews {
+  userId  String
+  newsId  String
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  news    News     @relation(fields: [newsId], references: [id], onDelete: Cascade)
+  savedAt DateTime @default(now())
+
+  @@id([userId, newsId])
+}
+
+model ReadingHistory {
+  id       String   @id @default(cuid())
+  userId   String
+  newsId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  news     News     @relation(fields: [newsId], references: [id], onDelete: Cascade)
+  readAt   DateTime @default(now())
+  progress Float    @default(0) // 0..1 — continuar lendo de onde parou
+
+  @@unique([userId, newsId])
+}
+
+model Advertisement {
+  id        String    @id @default(cuid())
+  title     String
+  imageUrl  String
+  linkUrl   String?
+  placement String    @default("HOME") // HOME | FEED | ARTICLE | CATEGORY
+  active    Boolean   @default(true)
+  startsAt  DateTime?
+  endsAt    DateTime?
+  clicks    Int       @default(0)
+  createdAt DateTime  @default(now())
+}
+
+model Event {
+  id          String    @id @default(cuid())
+  name        String // Fenamilho | Fenapraça | ...
+  slug        String    @unique
+  description String?
+  imageUrl    String?
+  active      Boolean   @default(false)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  schedule    String? // JSON com a programação
+  createdAt   DateTime  @default(now())
+}
